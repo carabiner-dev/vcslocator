@@ -24,7 +24,6 @@ import (
 	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
-	"github.com/go-git/go-git/v5/storage/memory"
 )
 
 const (
@@ -268,13 +267,11 @@ func CloneRepository[T ~string](locator T, funcs ...fnOpt) (fs.FS, error) {
 	// SSH URL host:path).
 	repourl := components.RepoURL()
 
-	// Resolve the credentials from the options, if enabled
-	var auth transport.AuthMethod
-	if opts.ReadCredentials {
-		auth, err = authForTransport(components.Transport, &opts)
-		if err != nil {
-			return nil, fmt.Errorf("getting git auth method: %w", err)
-		}
+	// Resolve the credentials: the system's if enabled, and those given in
+	// the options either way.
+	auth, err := authForTransport(components.Transport, &opts)
+	if err != nil {
+		return nil, fmt.Errorf("getting git auth method: %w", err)
 	}
 
 	// When no branch or tag was requested but we have a ref to resolve
@@ -289,7 +286,7 @@ func CloneRepository[T ~string](locator T, funcs ...fnOpt) (fs.FS, error) {
 
 	var repo *git.Repository
 	if resolveRefLater {
-		repo, err = git.Init(memory.NewStorage(), fsobj)
+		repo, err = git.Init(newStorage(opts.MaxSize), fsobj)
 		if err != nil {
 			return nil, fmt.Errorf("initializing repo: %w", err)
 		}
@@ -315,7 +312,7 @@ func CloneRepository[T ~string](locator T, funcs ...fnOpt) (fs.FS, error) {
 		// A locator pinned to a full commit hash needs that commit and
 		// nothing else, so fetch it alone. A nil repo means the remote
 		// would not serve it and we clone below.
-		repo, err = fetchCommit(opts.context(), fsobj, repourl, auth, components.Commit)
+		repo, err = fetchCommit(opts.context(), fsobj, repourl, auth, components.Commit, opts.MaxSize)
 		if err != nil {
 			return nil, err
 		}
@@ -323,7 +320,7 @@ func CloneRepository[T ~string](locator T, funcs ...fnOpt) (fs.FS, error) {
 
 	if repo == nil {
 		// Make a clone of the repo to memory
-		repo, err = git.CloneContext(opts.context(), memory.NewStorage(), fsobj, &git.CloneOptions{
+		repo, err = git.CloneContext(opts.context(), newStorage(opts.MaxSize), fsobj, &git.CloneOptions{
 			URL:  repourl,
 			Auth: auth,
 			// Progress:      os.Stdout,
@@ -391,9 +388,9 @@ const pinnedCommitRef = "refs/vcslocator/pinned"
 // cloning. Nothing has been written to fsobj at that point. An error is
 // only returned when the context is done, as cloning would fail too.
 func fetchCommit(
-	ctx context.Context, fsobj billy.Filesystem, repourl string, auth transport.AuthMethod, commit string,
+	ctx context.Context, fsobj billy.Filesystem, repourl string, auth transport.AuthMethod, commit string, maxSize int64,
 ) (*git.Repository, error) {
-	repo, err := git.Init(memory.NewStorage(), fsobj)
+	repo, err := git.Init(newStorage(maxSize), fsobj)
 	if err != nil {
 		return nil, fmt.Errorf("initializing repo: %w", err)
 	}
@@ -413,7 +410,8 @@ func fetchCommit(
 			config.RefSpec(fmt.Sprintf("%s:%s", commit, pinnedCommitRef)),
 		},
 	}); err != nil {
-		if ctx.Err() != nil {
+		// A commit too large to fetch on its own is too large to clone.
+		if ctx.Err() != nil || errors.Is(err, ErrTooLarge) {
 			return nil, fmt.Errorf("fetching commit %s: %w", commit, err)
 		}
 		return nil, nil //nolint:nilnil // no repository and no error means fall back to cloning

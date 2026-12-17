@@ -561,7 +561,7 @@ func TestClonePinnedCommit(t *testing.T) {
 			// and then without the history around it.
 			components, err := Locator(fileLocator(repoDir, pinned, "")).Parse()
 			require.NoError(t, err)
-			repo, err := fetchCommit(t.Context(), memfs.New(), components.RepoURL(), nil, pinned)
+			repo, err := fetchCommit(t.Context(), memfs.New(), components.RepoURL(), nil, pinned, 0)
 			require.NoError(t, err)
 			if tc.servesCommits {
 				require.NotNil(t, repo)
