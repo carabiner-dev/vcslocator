@@ -38,9 +38,16 @@ func GetAuthMethod[T ~string](locator T, funcs ...fnOpt) (transport.AuthMethod, 
 
 // authForTransport returns the auth method for a transport using the
 // credentials configured in the options. Local file:// repos need none.
+//
+// With the system credentials turned off (WithSystemCredentials) nothing
+// of the machine's is used: http takes only the credentials given in the
+// options, and ssh, which has no others, is refused.
 func authForTransport(transp string, opts *options) (transport.AuthMethod, error) {
 	switch transp {
 	case TransportSSH:
+		if !opts.ReadCredentials {
+			return nil, ErrSystemCredentialsOff
+		}
 		return getSSHAuth()
 	case TransportHTTPS:
 		return getHTTPAuth(opts), nil
@@ -48,6 +55,11 @@ func authForTransport(transp string, opts *options) (transport.AuthMethod, error
 		return nil, nil
 	}
 }
+
+// ErrSystemCredentialsOff is the refusal to reach a repository over ssh
+// with the system credentials turned off: ssh authenticates with the
+// machine's agent or keys and with nothing else.
+var ErrSystemCredentialsOff = errors.New("ssh needs the system credentials, which are turned off")
 
 // getSSHAuth returns SSH authentication, trying in order:
 // 1. SSH agent

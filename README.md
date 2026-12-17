@@ -108,6 +108,16 @@ if err := vcslocator.CopyFile(filelocator, os.Stdout, vcslocator.WithContext(ctx
 }
 ```
 
+What a clone or fetch brings is held in memory, so it is bounded: past 2 GiB of
+git objects the call fails with `ErrTooLarge`. `WithMaxSize` sets another
+limit, and zero lifts it. A program reading repositories it does not know
+should set one much lower.
+
+`WithSystemCredentials(false)` keeps the machine's credentials out: ssh, which
+authenticates with the agent or the keys in `~/.ssh` and nothing else, is
+refused (`ErrSystemCredentialsOff`), and http uses only what `WithHttpAuth`
+was given.
+
 ## Install
 
 To install simply `go get` the module into your project:

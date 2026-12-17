@@ -29,7 +29,16 @@ type options struct {
 	// call. The options struct only lives for that call, so the context is
 	// never retained beyond it.
 	Context context.Context //nolint:containedctx // per-call functional option
+
+	// MaxSize is the most, in bytes of git objects, a clone or fetch may
+	// bring. Zero is no limit. See WithMaxSize.
+	MaxSize int64
 }
+
+// DefaultMaxSize is the most a clone or fetch brings unless told otherwise:
+// 2 GiB of git objects. What is cloned is held in memory, wherever the
+// files are written to, so past it the process would not have lasted long.
+const DefaultMaxSize int64 = 2 << 30
 
 // context returns the configured context or a background one when none is set.
 func (o *options) context() context.Context {
@@ -43,6 +52,7 @@ func (o *options) context() context.Context {
 var defaultOptions = options{
 	ReadCredentials: true,
 	RefIsBranch:     false,
+	MaxSize:         DefaultMaxSize,
 }
 
 type fnOpt func(*options) error
@@ -111,6 +121,28 @@ func WithContext(ctx context.Context) fnOpt {
 		}
 
 		o.Context = ctx
+
+		return nil
+	}
+}
+
+// WithMaxSize sets the most, in bytes of git objects, a clone or fetch may
+// bring; past it the call fails with ErrTooLarge. The objects of a clone
+// are held in memory, and how many a repository holds is up to whoever
+// owns it: the limit keeps one nobody looked at first from taking the
+// memory of the program reading it. Zero is no limit; the default is
+// DefaultMaxSize.
+func WithMaxSize(size int64) fnOpt {
+	return func(o *options) error {
+		if o == nil {
+			return errors.New("options are nil")
+		}
+
+		if size < 0 {
+			return errors.New("the maximum size is negative")
+		}
+
+		o.MaxSize = size
 
 		return nil
 	}
